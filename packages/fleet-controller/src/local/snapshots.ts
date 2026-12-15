@@ -1,5 +1,5 @@
 import { rename, writeFile } from 'node:fs/promises';
-import type { createRuntime } from '@crvouga/mockingbird-service-s3';
+import type { createRuntime } from 'emulates/s3';
 
 type Runtime = ReturnType<typeof createRuntime>;
 

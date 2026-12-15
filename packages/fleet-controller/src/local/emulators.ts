@@ -1,5 +1,5 @@
-import { createRuntime as createIdentity } from '@crvouga/mockingbird-service-oauth';
-import { createRuntime as createS3 } from '@crvouga/mockingbird-service-s3';
+import { createRuntime as createIdentity } from 'emulates/oauth';
+import { createRuntime as createS3 } from 'emulates/s3';
 import { randomBytes } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';

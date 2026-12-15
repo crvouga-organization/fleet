@@ -48,13 +48,12 @@
     "yaml": "catalog:"
   },
   "devDependencies": {
-    "@crvouga/mockingbird-service-oauth": "3.11.0",
-    "@crvouga/mockingbird-service-s3": "3.10.0",
     "@playwright/test": "1.63.0",
     "@tailwindcss/cli": "catalog:",
     "@types/bun": "catalog:",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "emulates": "1.2.1",
     "playwright-bdd": "9.2.1",
     "tailwindcss": "catalog:",
     "typescript": "catalog:"

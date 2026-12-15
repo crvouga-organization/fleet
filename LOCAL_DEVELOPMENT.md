@@ -17,12 +17,13 @@ Supported downloads cover macOS/Linux on ARM64 and x86-64. An explicitly supplie
 Setup does not install system services or create cloud resources.
 
 `bun run local` and `bun run dev` start the normal Fleet controller with real SQLite,
-real Litestream replication, and the pinned Mockingbird OIDC and S3 packages. They
-bind the dashboard and both emulators to `127.0.0.1` and choose separate ports for
-each checkout. The fleet starts empty. No nodes, telemetry, events, settings, or
+real Litestream replication, and the OIDC and S3 runtimes from the pinned
+`emulates` package. They bind the dashboard and both emulators to `127.0.0.1`
+and choose separate ports for each checkout. The fleet starts empty.
+No nodes, telemetry, events, settings, or
 fake administrator sessions are seeded. Application requests create Fleet data.
 
-Sign in as `owner@example.test` through Mockingbird's account chooser and consent
+Sign in as `owner@example.test` through the local OIDC account chooser and consent
 screen. `FLEET_LOCAL_OWNER_EMAIL` changes the explicitly configured local owner.
 This account exists only in the emulator; Fleet still verifies signed OIDC tokens,
 S256 PKCE, nonce/state, its local owner allowlist, and its database-backed sessions.
@@ -63,7 +64,7 @@ selection; an occupied port fails rather than stopping another service. Use
 
 | App                | Committed integration            | Behavior                                                                                                                    |
 | ------------------ | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
-| Superset / Paradev | `.superset/config.json`          | Setup installs/builds; Run starts the controller and Mockingbird with watches; teardown stops that checkout                 |
+| Superset / Paradev | `.superset/config.json`          | Setup installs/builds; Run starts the controller and the emulators with watches; teardown stops that checkout               |
 | super.engineering  | `.super.engineering/config.json` | Named **Fleet local**, **Check**, and **Local doctor** runs; Fleet is the default; Stop and teardown clean up its local run |
 | Orca               | Repository hook commands below   | Configure Setup and Archive hooks in Repository settings; run Fleet in a repository terminal                                |
 | Any shell or agent | Root package scripts             | Identical setup, run, status, stop, and validation commands                                                                 |
@@ -134,19 +135,19 @@ Keep each managed checkout's SQLite path and S3 replica ownership separate; see
 [CONFIGURATION.md](CONFIGURATION.md). Physical installation and Linux/Nix testing
 remain separate from local dashboard development.
 
-## Mockingbird coverage and issue reports
+## emulates coverage and issue reports
 
-The pinned packages are `@crvouga/mockingbird-service-oauth` and
-`@crvouga/mockingbird-service-s3`. Their installed `DISCOVERY.md`, `README.md`,
-`SUPPORT.md`, and public types describe the supported contracts. The local status
-JSON includes each emulator endpoint; append `/__admin/ui` to inspect its state
+Fleet imports `createRuntime` from [`emulates/oauth`](https://emulates.dev/services/oauth)
+and [`emulates/s3`](https://emulates.dev/services/s3). The service pages and
+installed public types describe the supported contracts. The local status JSON
+includes each emulator endpoint. Append `/__admin/ui` to inspect its state
 and journal or `/__admin` for fault/reset/snapshot controls. Fleet's SQLite store
 is internal application storage, so it uses Bun's real SQLite engine. GitHub bug
 reports remain optional and are not a startup dependency. No physical machine or
 installer is emulated by the local dashboard launcher.
 
 If a package fails or lacks behavior Fleet uses, follow the
-[Mockingbird reporting guide](https://github.com/crvouga/mockingbird/blob/main/docs/REPORTING_ISSUES.md):
+[emulates reporting guide](https://github.com/crvouga-organization/emulates/blob/main/docs/REPORTING_ISSUES.md):
 search existing issues, reduce the problem to a redacted reproduction, record the
-exact package version and expected contract, and report it in `crvouga/mockingbird`.
+exact package version and expected contract, and report it in `crvouga-organization/emulates`.
 Do not patch dependencies or add an application-side fake to hide the failure.

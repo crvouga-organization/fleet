@@ -120,7 +120,7 @@ test('isolated local runs choose different ports, authenticate cleanup, and stop
   expect(await second.exited).toBe(0);
 }, 60_000);
 
-test('Mockingbird sign-in uses the normal browser session and real owner allowlist', async () => {
+test('Local OIDC sign-in uses the normal browser session and real owner allowlist', async () => {
   const state = join(directory, 'browser');
   const child = launch(state);
   const running = await ready(state, child);
@@ -150,7 +150,7 @@ test('Mockingbird sign-in uses the normal browser session and real owner allowli
   }
 }, 60_000);
 
-test('real settings survive a restart and restore from the Mockingbird S3 replica after local database loss', async () => {
+test('real settings survive a restart and restore from the emulates S3 replica after local database loss', async () => {
   const state = join(directory, 'replica');
   const first = launch(state);
   const initial = await ready(state, first);
