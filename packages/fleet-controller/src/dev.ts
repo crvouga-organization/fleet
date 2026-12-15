@@ -12,7 +12,7 @@ process.stdout.write(
     ? 'Fleet development: synthetic fixtures on loopback.\n'
     : mode === 'managed'
       ? 'Fleet development: caller-provided database and OIDC configuration.\n'
-      : 'Fleet development: real SQLite and Mockingbird dependency emulators.\n'
+      : 'Fleet development: real SQLite and emulates dependency emulators.\n'
 );
 const child = Bun.spawn(args, {
   stdin: 'inherit',

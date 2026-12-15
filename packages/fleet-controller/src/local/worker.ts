@@ -68,7 +68,7 @@ await writeFile(
   { mode: 0o600 }
 );
 process.stdout.write(
-  `Fleet local (Mockingbird dependencies): ${origin}\nSign in as ${process.env['FLEET_LOCAL_OWNER_EMAIL']}. Fleet starts empty; changes persist in this checkout.\n`
+  `Fleet local (emulates): ${origin}\nSign in as ${process.env['FLEET_LOCAL_OWNER_EMAIL']}. Fleet starts empty; changes persist in this checkout.\n`
 );
 let stopping = false;
 for (const signal of ['SIGINT', 'SIGTERM'] as const)

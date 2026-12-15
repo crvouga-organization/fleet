@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from 'bun:test';
-import { createRuntime as createS3 } from '@crvouga/mockingbird-service-s3';
+import { createRuntime as createS3 } from 'emulates/s3';
 import {
   existsSync,
   mkdtempSync,

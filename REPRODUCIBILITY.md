@@ -44,7 +44,7 @@ repositories and can use any suitable provider.
 The controller and shared-key enrollment are optional for standalone nodes.
 CI runners require GitHub credentials; devboxes without shared encrypted secrets
 can use local enrollment. Normal local development uses real SQLite/Litestream and
-Mockingbird OIDC/S3 emulators, starting with an empty fleet. See LOCAL_DEVELOPMENT.md.
+emulates OIDC/S3 emulators, starting with an empty fleet. See LOCAL_DEVELOPMENT.md.
 Synthetic data is available only through
 `bun run dev:fixtures`, bound to loopback. No production fallback creates fixtures.
 

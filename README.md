@@ -17,7 +17,7 @@ bun install --frozen-lockfile
 bun run dev
 ```
 
-Open the loopback URL printed by the command and sign in as `owner@example.test` in the local identity chooser. Fleet runs its normal application with a persistent SQLite database, real Litestream replication, and Mockingbird OIDC/S3 emulators. The fleet starts empty: nodes, settings, and telemetry come from application requests. No cloud account or live deployment credentials are needed. `bun run dev:managed` explicitly selects operator-configured services. Synthetic presentation fixtures remain available only through `bun run dev:fixtures`.
+Open the loopback URL printed by the command and sign in as `owner@example.test` in the local identity chooser. Fleet runs its normal application with a persistent SQLite database, real Litestream replication, and emulates OIDC/S3 emulators. The fleet starts empty: nodes, settings, and telemetry come from application requests. No cloud account or live deployment credentials are needed. `bun run dev:managed` explicitly selects operator-configured services. Synthetic presentation fixtures remain available only through `bun run dev:fixtures`.
 
 ## Run in an agent workspace
 

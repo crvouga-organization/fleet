@@ -14,7 +14,7 @@ export async function localResponse(
   const html = await response.text();
   const banner =
     source === 'emulated'
-      ? '<aside role="note">LOCAL EMULATION: Fleet data is stored in this checkout. External services run locally in Mockingbird.</aside>'
+      ? '<aside role="note">LOCAL EMULATION: Fleet data is stored in this checkout. External services run locally with emulates.</aside>'
       : '<aside role="note">LIVE FLEET DATA: changes affect the managed fleet. Background jobs run only on the deployed service.</aside>';
   headers.delete('content-length');
   return new Response(

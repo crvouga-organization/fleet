@@ -16,7 +16,7 @@ Service logs use the included `@pkgs/logger` observability contract. Never log c
 
 Local agent workspaces use `bun run local:setup`, `bun run local`,
 `bun run local:status`, and `bun run local:stop`. Default local runs use explicit
-loopback Mockingbird OIDC/S3 emulators, real SQLite/Litestream, and separate ports/state per checkout. Never seed demo fleet data in the normal local run. See LOCAL_DEVELOPMENT.md.
+loopback emulates OIDC/S3 emulators, real SQLite/Litestream, and separate ports/state per checkout. Never seed demo fleet data in the normal local run. See LOCAL_DEVELOPMENT.md.
 Keep `.fleet-local/` private and ignored. App hooks must call shared package
 scripts; never copy another checkout's secrets or kill processes by port/PID.
 Managed `bun run dev:managed` must continue requiring real operator configuration.
