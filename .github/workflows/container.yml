@@ -1,4 +1,6 @@
-name: Publish image
+name: Container image
+# Builds and tests the production image on every pull request. Deploy
+# (deploy.yml) builds the image again on main and deploys it.
 on:
   push:
     branches: [main]
@@ -32,21 +34,3 @@ jobs:
         run: docker build --platform linux/amd64 --pull -t fleet-controller:test .
       - name: Verify readiness, restart, restore and denied writes
         run: python scripts/check-container.py fleet-controller:test
-  publish:
-    needs: container
-    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-    permissions:
-      contents: read
-      packages: write
-    uses: crvouga-organization/personal/.github/workflows/publish.yml@main
-    secrets:
-      DEPLOY_DISPATCH_TOKEN: ${{ secrets.DEPLOY_DISPATCH_TOKEN }}
-      CALLER_GITHUB_TOKEN: ${{ github.token }}
-    with:
-      service_id: fleet-api
-      dockerfile: ./Dockerfile
-      context: .
-      image_owner: crvouga
-      image_prefix: chrisvouga
-      infra_github_repo: crvouga-organization/personal
-      notify_deploy: true

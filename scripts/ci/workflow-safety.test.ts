@@ -38,18 +38,33 @@ const UNPINNED_ALLOWED: Readonly<Record<string, string>> = {
   'actions/*':
     'GitHub-owned actions (checkout, cache, artifacts, setup-python) at a major version tag: same publisher as the runner and the platform, maintained by GitHub, tag moves only within a major version',
   'oven-sh/setup-bun@v2':
-    'installs the pinned Bun (bun-version 1.4.4) in ci.yml and publish.yml, which run with contents: read only and no secrets; third party, pin it when a SHA is reviewed',
+    'installs the pinned Bun (bun-version 1.4.4) in ci.yml and container.yml, which run with contents: read only and no secrets; third party, pin it when a SHA is reviewed',
   'dorny/paths-filter@v4':
     'ci.yml change detection with contents/pull-requests read only and no secrets; third party, pin it when a SHA is reviewed',
-  'crvouga-organization/personal/.github/workflows/publish.yml@main':
-    'the repository owner\u2019s own release workflow (shared infrastructure the AGENTS.md allows for release engineering); called only from main after the checks pass, and the only place DEPLOY_DISPATCH_TOKEN is used; pin it to a reviewed SHA when the owner tags releases',
+  'crvouga-organization/personal/.github/workflows/app.yml@main':
+    'the owner\u2019s platform deployment workflow (shared infrastructure the AGENTS.md allows for release engineering), called by deploy.yml with no secrets; it deploys only on main and only checks hosting.json elsewhere; pin it to a reviewed SHA when the owner tags releases',
+};
+
+/**
+ * Top-level `write` permissions. Each entry is `<file>:<scope>` with the reason;
+ * every other workflow grants writes to the one job that needs them.
+ */
+const TOP_LEVEL_WRITE_ALLOWED: Readonly<Record<string, string>> = {
+  'deploy.yml:id-token':
+    'deploy.yml has a single job, the call to the platform deployment workflow, which needs an OIDC token for Vault and its OpenTofu state; the file is the platform contract verbatim',
 };
 
 /** `workflow_run` workflows run with the base repository's privileges after a fork's run. */
 const WORKFLOW_RUN_ALLOWED: Readonly<Record<string, string>> = {
   'fleet-windows-sign.yml':
     'its job requires the triggering run to be a push or dispatch on main from this very repository (head_repository.full_name == github.repository) before it does anything',
+  'post-deploy.yml':
+    'runs after a successful Deploy of main from this very repository (head_repository.full_name == github.repository); it checks out main, not the triggering run, and Deploy has no pull request trigger',
 };
+
+/** The platform's former shared hosting: no workflow may read or dispatch to it. */
+const RETIRED_PLATFORM =
+  /secret\/(data\/)?personal\b|role:\s*github-actions\b|DEPLOY_DISPATCH_TOKEN|personal\/\.github\/workflows\/publish\.yml/;
 
 const HOSTED = /^(ubuntu|windows|macos)-[A-Za-z0-9.-]+$/;
 const SHA = /^[0-9a-f]{40}$/;
@@ -225,7 +240,11 @@ function usesViolations(
   return found;
 }
 
-function permissionViolations(file: string, doc: Json): Violation[] {
+function permissionViolations(
+  file: string,
+  doc: Json,
+  used: Set<string>
+): Violation[] {
   const found: Violation[] = [];
   const top = doc['permissions'];
   const jobs = Object.entries(record(doc['jobs']));
@@ -244,7 +263,9 @@ function permissionViolations(file: string, doc: Json): Violation[] {
       detail: `top-level permissions: ${top}`,
     });
   for (const [scope, level] of Object.entries(record(top)))
-    if (level === 'write')
+    if (level === 'write' && `${file}:${scope}` in TOP_LEVEL_WRITE_ALLOWED)
+      used.add(`top-level-write:${file}:${scope}`);
+    else if (level === 'write')
       found.push({
         file,
         rule: 'least-privilege',
@@ -338,7 +359,7 @@ function violations(
     ...runnerViolations(file, doc, used),
     ...triggerViolations(file, doc, used),
     ...usesViolations(file, doc, used),
-    ...permissionViolations(file, doc),
+    ...permissionViolations(file, doc, used),
     ...secretViolations(file, doc),
     ...injectionViolations(file, doc),
   ];
@@ -357,8 +378,20 @@ const parsed = new Map(
 describe('workflows of this public repository', () => {
   test('there are workflows to guard', () => {
     expect(files).toEqual(
-      expect.arrayContaining(['ci.yml', 'publish.yml', 'runner-check.yml'])
+      expect.arrayContaining([
+        'ci.yml',
+        'container.yml',
+        'deploy.yml',
+        'runner-check.yml',
+      ])
     );
+  });
+
+  test('no workflow uses the retired shared hosting (secret/personal, role github-actions, deploy dispatch)', () => {
+    const offenders = files.filter((name) =>
+      RETIRED_PLATFORM.test(readFileSync(join(DIRECTORY, name), 'utf8'))
+    );
+    expect(offenders).toEqual([]);
   });
 
   test('no workflow breaks a rule; every exception is explicit and still needed', () => {
@@ -371,6 +404,9 @@ describe('workflows of this public repository', () => {
       ...Object.keys(SELF_HOSTED_ALLOWED).map((f) => `self-hosted:${f}`),
       ...Object.keys(UNPINNED_ALLOWED).map((a) => `unpinned:${a}`),
       ...Object.keys(WORKFLOW_RUN_ALLOWED).map((f) => `workflow_run:${f}`),
+      ...Object.keys(TOP_LEVEL_WRITE_ALLOWED).map(
+        (entry) => `top-level-write:${entry}`
+      ),
     ];
     expect(allowed.filter((entry) => !used.has(entry))).toEqual([]);
   });
@@ -399,7 +435,7 @@ describe('workflows of this public repository', () => {
 describe('the new check workflows', () => {
   const expected: Record<string, readonly string[]> = {
     'live-github-contract.yml': ['schedule', 'workflow_dispatch'],
-    'post-deploy.yml': ['workflow_dispatch', 'workflow_call'],
+    'post-deploy.yml': ['workflow_run', 'workflow_dispatch', 'workflow_call'],
   };
   const required = new Set(['live-github-contract.yml']);
 
@@ -443,6 +479,32 @@ describe('the new check workflows', () => {
       expect(withSecret).toHaveLength(1);
       expect(String(withSecret[0]?.['run'])).toContain(
         'live-github-contract.ts'
+      );
+    }
+  });
+
+  test('post-deploy.yml reads production values only on main, through app-release and its own document', () => {
+    const doc = parsed.get('post-deploy.yml') ?? {};
+    expect(
+      record(record(triggersOf(doc))['workflow_run'])['workflows']
+    ).toEqual(['Deploy']);
+    for (const raw of Object.values(record(doc['jobs']))) {
+      const job = record(raw);
+      expect(String(job['if'])).toContain("github.ref == 'refs/heads/main'");
+      expect(String(job['if'])).toContain(
+        "github.event.workflow_run.conclusion == 'success'"
+      );
+      expect(usesSecrets(job)).toBe(false);
+      const vault = (job['steps'] as unknown[])
+        .map(record)
+        .filter((step) =>
+          String(step['uses']).startsWith('hashicorp/vault-action@')
+        )
+        .map((step) => record(step['with']));
+      expect(vault).toHaveLength(1);
+      expect(vault[0]?.['role']).toBe('app-release');
+      expect(String(vault[0]?.['secrets']).trim()).toMatch(
+        /^secret\/data\/apps\/crvouga-organization\/fleet\/prd FLEET_ADMIN_TOKEN \| FLEET_ADMIN_TOKEN$/
       );
     }
   });

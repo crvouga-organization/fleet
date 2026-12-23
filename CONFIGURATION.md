@@ -200,9 +200,9 @@ service; autoscaling adds standbys, not capacity. On Railway, set
 `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=60` so a stop without a successor can finish
 its final sync instead of being killed immediately, and point the platform
 healthcheck at `/health` (see [Health semantics](#health-semantics), the
-[shutdown budget](#shutdown-budget) and the [hosting request](#hosting-request)).
+[shutdown budget](#shutdown-budget) and [platform hosting](#platform-hosting)).
 
-`.github/workflows/publish.yml` builds and tests the Linux image on pull requests.
+`.github/workflows/container.yml` builds and tests the Linux image on pull requests.
 The container check uses disposable Moto S3 storage to exercise readiness,
 graceful shutdown, restart persistence, fresh-container restore (configured with
 the generic `S3_*` names), an overlapping rolling hand-over, denied writes and
@@ -210,12 +210,13 @@ refusal to start without configuration. It also runs the single-writer drills
 (rolling deploy with SIGTERM, zero-drain SIGKILL, crash takeover, a paused zombie
 owner, simultaneous cold start, providers without conditional writes), each ending
 with a fresh-container restore and `PRAGMA integrity_check`; their offline
-orchestration self-test is `scripts/check-container-selftest.py`. Trusted main pushes call workspace's
-reusable publisher for `ghcr.io/crvouga/chrisvouga-fleet-api:<commit-sha>` and
-`:latest`. Successful publication dispatches that commit to workspace's managed
-`fleet-api` service. Hosting, secrets and DNS remain OpenTofu-owned in the
-operator's platform repository. Image publication does not establish live
-deployment, real R2 permissions, replica freshness or OIDC acceptance.
+orchestration self-test is `scripts/check-container-selftest.py`. Pushes to
+`main` run `.github/workflows/deploy.yml`, which builds
+`ghcr.io/crvouga/chrisvouga-fleet-api` at the commit and deploys the `fleet-api`
+service declared in [`hosting.json`](hosting.json) (see
+[platform hosting](#platform-hosting)). A successful deploy then runs the
+read-only post-deploy check against the live controller. Neither establishes
+real R2 permissions, replica freshness or OIDC acceptance.
 
 ### Native service manager
 
@@ -367,7 +368,7 @@ process with a new instance id, so it is a new deployment, not a standby. It ask
 the live owner to hand over, exactly like a rolling deploy: one ownership change,
 a brief `503` window for writes, no data loss. The previous owner then stays
 behind as an idle standby until its next deploy or SIGTERM. Use a restart policy
-of "on failure" with a retry limit (the hosting request below asks for 10), so a
+of "on failure" with a retry limit (the [platform hosting](#platform-hosting) settings ask for 10), so a
 host that keeps pausing cannot flip ownership forever. With no restart policy the
 fenced container stays down and the other instance simply keeps serving.
 
@@ -447,10 +448,29 @@ that touch the replica or the working file are guarded:
 - Restore drills by hand must use a copy under another prefix; the owner never
   restores into the production working file.
 
-### Hosting request
+### Platform hosting
 
-Put these settings into the `crvouga/personal` hosting request (#162) for the
-`fleet-api` service:
+The maintainer's deployment, `fleet-api` at `https://fleet.chrisvouga.dev`, is
+hosted on the personal platform by this repository itself: `hosting.json` at
+the repository root declares the service (build, hostname, health path,
+configuration, secret names, replicas, drain, health timeout and volume), and
+`.github/workflows/deploy.yml` deploys it on every push to `main`. Redeploy the
+current `main` with `gh workflow run deploy.yml`. Change the service by editing
+`hosting.json` in a pull request; a deploy never deletes or replaces a service.
+
+Secrets live in this repository's own Vault documents,
+`secret/apps/crvouga-organization/fleet/prd` (production) and `.../dev`. The
+service receives the names listed under `secrets` (`FLEET_ADMIN_TOKEN`); the
+object-storage settings come from the platform's shared values
+(`S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`,
+`S3_SECRET_ACCESS_KEY`), renamed to `FLEET_S3_BUCKET`, `FLEET_S3_ENDPOINT`,
+`AWS_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` by the `platform`
+map. Write a secret with an operator Vault login, for example
+`vault kv patch -mount=secret apps/crvouga-organization/fleet/prd FLEET_ADMIN_TOKEN=-`,
+then redeploy. CI reads production values only on `main` with the Vault role
+`app-release`.
+
+Any other host needs the same settings for the `fleet-api` service:
 
 | Setting                 | Value                                                                                                                  |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
@@ -460,7 +480,7 @@ Put these settings into the `crvouga/personal` hosting request (#162) for the
 | Drain (SIGTERM to kill) | `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=60`                                                                               |
 | Overlap                 | `RAILWAY_DEPLOYMENT_OVERLAP_SECONDS` unset (platform default); hand-over completes before the new deployment is Active |
 | Restart policy          | on failure, maximum 10 retries                                                                                         |
-| Volume                  | none; state lives in object storage, the working file is disposable                                                    |
+| Volume                  | optional; state lives in object storage, the working file is disposable (`hosting.json` mounts `/var/lib/fleet`)      |
 | Stop signal             | SIGTERM (the image's `STOPSIGNAL`)                                                                                     |
 
 ### Manual R2 drill

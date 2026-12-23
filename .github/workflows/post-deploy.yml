@@ -3,25 +3,34 @@ name: Post-deploy check
 # authenticated API, the schema-3 endpoints and the GitHub integration status
 # (packages/fleet-controller/scripts/post-deploy-check.ts).
 #
-# The deploy is a repository_dispatch to the infrastructure repository (publish.yml:
-# `notify_deploy`), so it finishes outside this repository and publish.yml does not
-# call this workflow. Run it after the deploy finished, either by hand (Actions >
-# Post-deploy check > Run workflow) or from a workflow that knows the deploy is done:
+# It runs after every successful Deploy run on main (deploy.yml, which applies the
+# deployment and probes its health path first), by hand (Actions > Post-deploy check
+# > Run workflow on main), or from another workflow on main:
 #
 #   post-deploy:
 #     needs: deploy
-#     uses: crvouga/fleet/.github/workflows/post-deploy.yml@main
-#     secrets: inherit        # passes FLEET_ADMIN_TOKEN
+#     permissions:
+#       contents: read
+#       id-token: write
+#     uses: ./.github/workflows/post-deploy.yml
 #     with:
 #       require_github: false
 #
-# Configuration (repository settings, never in the workflow file):
-#   variable FLEET_CONTROLLER_URL   https address of the controller
-#   secret   FLEET_ADMIN_TOKEN      the controller's admin token
-# Without both, the job succeeds with a notice and checks nothing.
+# Configuration:
+#   controller address  the repository variable FLEET_CONTROLLER_URL, or else
+#                       https://<hostname of fleet-api in hosting.json>
+#   FLEET_ADMIN_TOKEN   read from this repository's own Vault document
+#                       secret/apps/crvouga-organization/fleet/prd with the Vault
+#                       role app-release, which only the default branch can use
+# Without an address the job succeeds with a notice and checks nothing.
 #
-# Hosted runners only, no pull request trigger: the secret is never reachable from a fork.
+# Hosted runners only, no pull request trigger, and the job runs only on main: the
+# production token is never reachable from a fork or a branch.
 on:
+  workflow_run:
+    workflows: [Deploy]
+    branches: [main]
+    types: [completed]
   workflow_dispatch:
     inputs:
       require_github:
@@ -34,9 +43,6 @@ on:
         description: Fail unless the GitHub integration is connected
         type: boolean
         default: false
-    secrets:
-      FLEET_ADMIN_TOKEN:
-        required: false
 permissions:
   contents: read
 concurrency:
@@ -48,27 +54,53 @@ defaults:
 jobs:
   check:
     name: Check deployment
+    # workflow_run: only a successful Deploy of main from this very repository.
+    if:
+      github.ref == 'refs/heads/main' && (github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
     env:
-      FLEET_URL: ${{ vars.FLEET_CONTROLLER_URL }}
-      FLEET_ADMIN_TOKEN: ${{ secrets.FLEET_ADMIN_TOKEN }}
+      FLEET_CONTROLLER_URL: ${{ vars.FLEET_CONTROLLER_URL }}
       REQUIRE_GITHUB: ${{ inputs.require_github }}
     steps:
-      - name: Decide whether this repository is configured for the check
-        id: config
-        run: |
-          if [ -z "$FLEET_URL" ] || [ -z "$FLEET_ADMIN_TOKEN" ]; then
-            echo "::notice title=Post-deploy check skipped::Set the repository variable FLEET_CONTROLLER_URL and the secret FLEET_ADMIN_TOKEN to enable it. Nothing was checked."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          fi
-      - if: steps.config.outputs.run == 'true'
-        uses: actions/checkout@v5
+      - uses: actions/checkout@v5
         with:
           persist-credentials: false
-          sparse-checkout: packages/fleet-controller/scripts
+          sparse-checkout: |
+            /hosting.json
+            /packages/fleet-controller/scripts/
+          sparse-checkout-cone-mode: false
+      - name: Decide which controller to check
+        id: config
+        run: |
+          url="$FLEET_CONTROLLER_URL"
+          if [ -z "$url" ]; then
+            hostname=$(jq -r '.services["fleet-api"].hostname // empty' hosting.json)
+            if [ -n "$hostname" ]; then url="https://$hostname"; fi
+          fi
+          if [ -z "$url" ]; then
+            echo "::notice title=Post-deploy check skipped::Set the repository variable FLEET_CONTROLLER_URL or a fleet-api hostname in hosting.json to enable it. Nothing was checked."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "FLEET_URL=$url" >> "$GITHUB_ENV"
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Read the admin token from this repository's Vault document
+        if: steps.config.outputs.run == 'true'
+        uses: hashicorp/vault-action@892a26828f195e65540a40b4768ae4571f51ebfc # v4.0.0
+        with:
+          url: https://vault.chrisvouga.dev
+          method: jwt
+          path: jwt
+          role: app-release
+          jwtGithubAudience: https://vault.chrisvouga.dev
+          secrets: |
+            secret/data/apps/crvouga-organization/fleet/prd FLEET_ADMIN_TOKEN | FLEET_ADMIN_TOKEN
       - name: Install Bun
         if: steps.config.outputs.run == 'true'
         # From the npm registry at the version CI uses; no third-party action.
