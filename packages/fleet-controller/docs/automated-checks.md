@@ -208,19 +208,21 @@ then healthy), permanent 503, 500 not retried, an unauthenticated API, cacheable
 responses, a pre-schema-3 release, redirects, and the command line exit codes.
 
 Workflow: `.github/workflows/post-deploy.yml` (hosted runner, `contents: read`,
-`workflow_dispatch` and `workflow_call`, no pull request trigger) uses the
-repository variable `FLEET_CONTROLLER_URL` and the secret `FLEET_ADMIN_TOKEN`,
-and ends with a notice, not a failure, when either is missing. `publish.yml`
-is not changed: the deploy is a `repository_dispatch` to the infrastructure
-repository, so the image publishing run ends before the new version is serving.
-Call the workflow after that deploy (see the comment in the file), or run it by
-hand.
+`workflow_run` after a successful `Deploy` of `main`, `workflow_dispatch` and
+`workflow_call`, no pull request trigger; the job runs only on `main`) checks
+the repository variable `FLEET_CONTROLLER_URL`, or else the `fleet-api`
+hostname in `platform.json`, and ends with a notice, not a failure, when
+neither is set. It reads `FLEET_ADMIN_TOKEN` from this repository's Vault
+document `secret/apps/crvouga-organization/fleet/prd` with the Vault role
+`app-release` (GitHub OIDC, default branch only). `deploy.yml` applies the
+deployment and probes its health path before it succeeds, so the check runs
+against the new version.
 
 Container schema check: `scripts/check-container.py` now reads
 `PRAGMA user_version` read-only inside the container (`docker exec ... bun -e`)
 after the first start, after a restart and after a restore from the replica, and
 requires 3 plus a readable `/v1/audit` with `no-store`. It needs Docker and Moto
-and runs in `publish.yml`; it was not run where this was written (no Docker).
+and runs in `container.yml`; it was not run where this was written (no Docker).
 
 Does not prove: that the check passes against the real deployed controller (the
 variable and secret must be set and the first run reviewed), TLS certificate
@@ -533,10 +535,13 @@ in `.github/workflows`: no `self-hosted` (any spelling, including through a
 matrix or an expression) and only GitHub-hosted labels, except
 `runner-check.yml`, a `workflow_call`-only reusable workflow whose every job
 carries `github.event.repository.private`; no `pull_request_target`;
-`workflow_run` only in `fleet-windows-sign.yml`, whose job requires the run to be
-from this repository; every `uses:` pinned to a 40-hex SHA (or `./` local, or a
+`workflow_run` only in `fleet-windows-sign.yml` and `post-deploy.yml`, whose
+jobs require the run to be from this repository; every `uses:` pinned to a 40-hex SHA (or `./` local, or a
 docker digest) unless allow-listed; `permissions` declared at top level or on
-every job, no `write-all`, no top-level write; secrets only in workflows
+every job, no `write-all`, no top-level write (except `id-token` in
+`deploy.yml`, the platform's deployment contract verbatim); no use of the
+retired shared hosting (`secret/personal`, the Vault role `github-actions`,
+`DEPLOY_DISPATCH_TOKEN`); secrets only in workflows
 triggered by `push` (with a branch filter), `workflow_dispatch`, `schedule`,
 `workflow_call`, or behind a `github.event_name != 'pull_request'` job guard;
 no attacker-influenced context (`github.head_ref`, PR title, comment body,
@@ -553,17 +558,16 @@ stops being needed fails the test:
 - `actions/*` at a major-version tag (`checkout@v5`, `cache@v4`,
   `upload-artifact@v4`, `setup-python@v5/v6`, `download-artifact@v4`): GitHub-owned.
   Pinning them to SHAs is recommended hardening that could not be verified offline.
-- `oven-sh/setup-bun@v2` (ci.yml, publish.yml) and `dorny/paths-filter@v4`
+- `oven-sh/setup-bun@v2` (ci.yml, container.yml) and `dorny/paths-filter@v4`
   (ci.yml): third-party and tag-pinned; both run with read-only permissions and
   no secrets. Pin them to reviewed SHAs.
-- `crvouga/personal/.github/workflows/publish.yml@main` (publish.yml): the
-  owner's own reusable release workflow at a moving branch, receiving
-  `DEPLOY_DISPATCH_TOKEN`; called only on main after checks. Pin it to a SHA.
+- `crvouga-organization/personal/.github/workflows/app.yml@main` (deploy.yml):
+  the owner's platform deployment workflow at a moving branch, called with no
+  secrets; it deploys only on main. Pin it to a SHA.
 
 No workflow was found using a self-hosted runner outside the guarded reusable
 workflow, `pull_request_target`, or a secret reachable from a pull request
-(`publish.yml` has a `pull_request` trigger but its secret-bearing job is guarded
-by `github.event_name != 'pull_request'`).
+(`container.yml` has a `pull_request` trigger and uses no secret).
 
 ### Recommended required status checks (document only; settings not changed)
 
@@ -573,7 +577,7 @@ For branch protection (or a ruleset) on `main`, require:
   unless `Check`, and, where the change plan says they are needed, `Test Nix` and
   `Build installer`, succeeded, so one required check covers them without
   breaking on a skipped matrix.
-- `Container` (the `container` job of `Publish image`): the controller image is
+- `Container` (the `container` job of `Container image`): the controller image is
   built and its readiness, restart, restore and denied-write checks run on every
   pull request.
 

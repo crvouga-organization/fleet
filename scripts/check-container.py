@@ -179,7 +179,7 @@ class Cluster:
         port = port or free_port()
         endpoint = endpoint or self.endpoint
         name = "fleet-image-test-" + secrets.token_hex(6)
-        # generic: only the shared-platform S3_* names, as a hosting inventory supplies them.
+        # generic: only the shared-platform S3_* names, as the platform supplies them.
         storage = ({"S3_BUCKET": bucket, "S3_ENDPOINT": endpoint, "S3_REGION": "us-east-1",
                     "S3_ACCESS_KEY_ID": "test", "S3_SECRET_ACCESS_KEY": "test"}
                    if generic else
