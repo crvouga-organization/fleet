@@ -211,7 +211,7 @@ Workflow: `.github/workflows/post-deploy.yml` (hosted runner, `contents: read`,
 `workflow_run` after a successful `Deploy` of `main`, `workflow_dispatch` and
 `workflow_call`, no pull request trigger; the job runs only on `main`) checks
 the repository variable `FLEET_CONTROLLER_URL`, or else the `fleet-api`
-hostname in `platform.json`, and ends with a notice, not a failure, when
+hostname in `hosting.json`, and ends with a notice, not a failure, when
 neither is set. It reads `FLEET_ADMIN_TOKEN` from this repository's Vault
 document `secret/apps/crvouga-organization/fleet/prd` with the Vault role
 `app-release` (GitHub OIDC, default branch only). `deploy.yml` applies the

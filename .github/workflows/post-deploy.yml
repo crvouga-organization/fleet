@@ -18,7 +18,7 @@ name: Post-deploy check
 #
 # Configuration:
 #   controller address  the repository variable FLEET_CONTROLLER_URL, or else
-#                       https://<hostname of fleet-api in platform.json>
+#                       https://<hostname of fleet-api in hosting.json>
 #   FLEET_ADMIN_TOKEN   read from this repository's own Vault document
 #                       secret/apps/crvouga-organization/fleet/prd with the Vault
 #                       role app-release, which only the default branch can use
@@ -72,7 +72,7 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: |
-            /platform.json
+            /hosting.json
             /packages/fleet-controller/scripts/
           sparse-checkout-cone-mode: false
       - name: Decide which controller to check
@@ -80,11 +80,11 @@ jobs:
         run: |
           url="$FLEET_CONTROLLER_URL"
           if [ -z "$url" ]; then
-            hostname=$(jq -r '.services["fleet-api"].hostname // empty' platform.json)
+            hostname=$(jq -r '.services["fleet-api"].hostname // empty' hosting.json)
             if [ -n "$hostname" ]; then url="https://$hostname"; fi
           fi
           if [ -z "$url" ]; then
-            echo "::notice title=Post-deploy check skipped::Set the repository variable FLEET_CONTROLLER_URL or a fleet-api hostname in platform.json to enable it. Nothing was checked."
+            echo "::notice title=Post-deploy check skipped::Set the repository variable FLEET_CONTROLLER_URL or a fleet-api hostname in hosting.json to enable it. Nothing was checked."
             echo "run=false" >> "$GITHUB_OUTPUT"
           else
             echo "FLEET_URL=$url" >> "$GITHUB_ENV"

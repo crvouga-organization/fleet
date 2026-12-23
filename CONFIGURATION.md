@@ -213,7 +213,7 @@ with a fresh-container restore and `PRAGMA integrity_check`; their offline
 orchestration self-test is `scripts/check-container-selftest.py`. Pushes to
 `main` run `.github/workflows/deploy.yml`, which builds
 `ghcr.io/crvouga/chrisvouga-fleet-api` at the commit and deploys the `fleet-api`
-service declared in [`platform.json`](platform.json) (see
+service declared in [`hosting.json`](hosting.json) (see
 [platform hosting](#platform-hosting)). A successful deploy then runs the
 read-only post-deploy check against the live controller. Neither establishes
 real R2 permissions, replica freshness or OIDC acceptance.
@@ -451,12 +451,12 @@ that touch the replica or the working file are guarded:
 ### Platform hosting
 
 The maintainer's deployment, `fleet-api` at `https://fleet.chrisvouga.dev`, is
-hosted on the personal platform by this repository itself: `platform.json` at
+hosted on the personal platform by this repository itself: `hosting.json` at
 the repository root declares the service (build, hostname, health path,
 configuration, secret names, replicas, drain, health timeout and volume), and
 `.github/workflows/deploy.yml` deploys it on every push to `main`. Redeploy the
 current `main` with `gh workflow run deploy.yml`. Change the service by editing
-`platform.json` in a pull request; a deploy never deletes or replaces a service.
+`hosting.json` in a pull request; a deploy never deletes or replaces a service.
 
 Secrets live in this repository's own Vault documents,
 `secret/apps/crvouga-organization/fleet/prd` (production) and `.../dev`. The
@@ -480,7 +480,7 @@ Any other host needs the same settings for the `fleet-api` service:
 | Drain (SIGTERM to kill) | `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=60`                                                                               |
 | Overlap                 | `RAILWAY_DEPLOYMENT_OVERLAP_SECONDS` unset (platform default); hand-over completes before the new deployment is Active |
 | Restart policy          | on failure, maximum 10 retries                                                                                         |
-| Volume                  | optional; state lives in object storage, the working file is disposable (`platform.json` mounts `/var/lib/fleet`)      |
+| Volume                  | optional; state lives in object storage, the working file is disposable (`hosting.json` mounts `/var/lib/fleet`)      |
 | Stop signal             | SIGTERM (the image's `STOPSIGNAL`)                                                                                     |
 
 ### Manual R2 drill

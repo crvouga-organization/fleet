@@ -42,7 +42,7 @@ const UNPINNED_ALLOWED: Readonly<Record<string, string>> = {
   'dorny/paths-filter@v4':
     'ci.yml change detection with contents/pull-requests read only and no secrets; third party, pin it when a SHA is reviewed',
   'crvouga-organization/personal/.github/workflows/app.yml@main':
-    'the owner\u2019s platform deployment workflow (shared infrastructure the AGENTS.md allows for release engineering), called by deploy.yml with no secrets; it deploys only on main and only checks platform.json elsewhere; pin it to a reviewed SHA when the owner tags releases',
+    'the owner\u2019s platform deployment workflow (shared infrastructure the AGENTS.md allows for release engineering), called by deploy.yml with no secrets; it deploys only on main and only checks hosting.json elsewhere; pin it to a reviewed SHA when the owner tags releases',
 };
 
 /**
