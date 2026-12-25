@@ -3,12 +3,14 @@ on:
   workflow_dispatch: {}
 permissions:
   contents: read
-  id-token: write
 concurrency:
   group: deploy
   cancel-in-progress: false
 jobs:
   retire:
+    permissions:
+      contents: read
+      id-token: write
     uses: crvouga-organization/personal/.github/workflows/app.yml@main
     with:
       retire_services: '["fleet-api"]'
