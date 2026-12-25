@@ -210,13 +210,7 @@ refusal to start without configuration. It also runs the single-writer drills
 (rolling deploy with SIGTERM, zero-drain SIGKILL, crash takeover, a paused zombie
 owner, simultaneous cold start, providers without conditional writes), each ending
 with a fresh-container restore and `PRAGMA integrity_check`; their offline
-orchestration self-test is `scripts/check-container-selftest.py`. Pushes to
-`main` run `.github/workflows/deploy.yml`, which builds
-`ghcr.io/crvouga/chrisvouga-fleet-api` at the commit and deploys the `fleet-api`
-service declared in [`hosting.json`](hosting.json) (see
-[platform hosting](#platform-hosting)). A successful deploy then runs the
-read-only post-deploy check against the live controller. Neither establishes
-real R2 permissions, replica freshness or OIDC acceptance.
+orchestration self-test is `scripts/check-container-selftest.py`. Automatic Railway deployment is disabled.
 
 ### Native service manager
 
@@ -450,13 +444,10 @@ that touch the replica or the working file are guarded:
 
 ### Platform hosting
 
-The maintainer's deployment, `fleet-api` at `https://fleet.chrisvouga.dev`, is
-hosted on the personal platform by this repository itself: `hosting.json` at
-the repository root declares the service (build, hostname, health path,
-configuration, secret names, replicas, drain, health timeout and volume), and
-`.github/workflows/deploy.yml` deploys it on every push to `main`. Redeploy the
-current `main` with `gh workflow run deploy.yml`. Change the service by editing
-`hosting.json` in a pull request; a deploy never deletes or replaces a service.
+The maintainer has disabled automatic Railway deployment. Keep `hosting.json`
+for the manual `retire.yml` workflow, which retires the controller and DNS
+without removing object storage. The following settings describe the
+previous deployment.
 
 Secrets live in this repository's own Vault documents,
 `secret/apps/crvouga-organization/fleet/prd` (production) and `.../dev`. The
