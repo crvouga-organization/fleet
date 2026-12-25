@@ -42,17 +42,14 @@ const UNPINNED_ALLOWED: Readonly<Record<string, string>> = {
   'dorny/paths-filter@v4':
     'ci.yml change detection with contents/pull-requests read only and no secrets; third party, pin it when a SHA is reviewed',
   'crvouga-organization/personal/.github/workflows/app.yml@main':
-    'the owner\u2019s platform deployment workflow (shared infrastructure the AGENTS.md allows for release engineering), called by deploy.yml with no secrets; it deploys only on main and only checks hosting.json elsewhere; pin it to a reviewed SHA when the owner tags releases',
+    'the owner\u2019s platform deployment workflow (shared infrastructure the AGENTS.md allows for release engineering), called by retire.yml without secrets for manual retirement on main; pin it to a reviewed SHA when the owner tags releases',
 };
 
 /**
  * Top-level `write` permissions. Each entry is `<file>:<scope>` with the reason;
  * every other workflow grants writes to the one job that needs them.
  */
-const TOP_LEVEL_WRITE_ALLOWED: Readonly<Record<string, string>> = {
-  'deploy.yml:id-token':
-    'deploy.yml has a single job, the call to the platform deployment workflow, which needs an OIDC token for Vault and its OpenTofu state; the file is the platform contract verbatim',
-};
+const TOP_LEVEL_WRITE_ALLOWED: Readonly<Record<string, string>> = {};
 
 /** `workflow_run` workflows run with the base repository's privileges after a fork's run. */
 const WORKFLOW_RUN_ALLOWED: Readonly<Record<string, string>> = {
@@ -381,10 +378,23 @@ describe('workflows of this public repository', () => {
       expect.arrayContaining([
         'ci.yml',
         'container.yml',
-        'deploy.yml',
+        'retire.yml',
         'runner-check.yml',
       ])
     );
+  });
+
+  test('only manual retirement can request the hosting token', () => {
+    const doc = parsed.get('retire.yml') ?? {};
+    expect(Object.keys(triggersOf(doc))).toEqual(['workflow_dispatch']);
+    expect(doc['permissions']).toEqual({ contents: 'read' });
+    expect(doc['jobs']).toEqual({
+      retire: {
+        permissions: { contents: 'read', 'id-token': 'write' },
+        uses: 'crvouga-organization/personal/.github/workflows/app.yml@main',
+        with: { retire_services: '["fleet-api"]' },
+      },
+    });
   });
 
   test('no workflow uses the retired shared hosting (secret/personal, role github-actions, deploy dispatch)', () => {
