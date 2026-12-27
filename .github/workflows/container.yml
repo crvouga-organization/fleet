@@ -1,6 +1,5 @@
 name: Container image
-# Builds and tests the production image on every pull request. Deploy
-# (deploy.yml) builds the image again on main and deploys it.
+# Build and test the production image locally on the runner. Never deploy it.
 on:
   push:
     branches: [main]

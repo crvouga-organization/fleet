@@ -6,7 +6,7 @@ Every machine installs the same role-less `base` system. The Fleet controller as
 
 Fleet runs on hardware you control. It does not require Railway, Cloudflare, a particular Vault, the author's infrastructure, or a cloud account. The optional Fleet controller coordinates enrollment, node settings, telemetry and recovery through a dashboard, backed by Bun and SQLite. By default, Litestream restores and replicates its database to your S3-compatible bucket, so the compute is replaceable. Browser login uses a configurable HTTPS OpenID Connect provider with authorization code + S256 PKCE and verified email claims.
 
-Fleet is maintained by [Chris Vouga](https://www.chrisvouga.dev). Runtime independence does not remove release ownership: official installers come from `crvouga/fleet`, and release CI may use the maintainer’s shared infrastructure, including Vault/OpenBao. Windows builds include author and product metadata; Windows publisher verification requires the separate [signing workflow](packages/fleet/docs/windows-signing.md). CI credentials never belong in the app or downloadable installer.
+Chris Vouga maintains [Fleet](https://github.com/crvouga-organization/fleet). Official releases use the project's own CI configuration. Windows builds include author and product metadata. Publisher verification requires the separate [signing workflow](packages/fleet/docs/windows-signing.md). Keep CI credentials out of the app and downloadable installers.
 
 ## Try the dashboard
 
@@ -78,7 +78,7 @@ bun run roles:sync     # regenerate role and closure lists in node scripts and t
 
 Browser tests additionally require Playwright Chromium (`bunx playwright install chromium`). Native packaged installer validation requires the target OS and `packages/fleet/wizard/requirements-build.txt`. Portable checks do not establish physical installation or Windows signing readiness. CI uses GitHub-hosted runners; the reusable runner workflow is optional.
 
-The `packages/` layout preserves imports and installation paths. Small supporting packages (`assert`, `logger`, `admin-ui`) and ESLint rules are included so a clean checkout builds independently; no sibling checkout is needed. Operator infrastructure, live health checks and secrets stay in the consuming infrastructure repository.
+The `packages/` layout preserves imports and installation paths. Small supporting packages (`assert`, `logger`, `admin-ui`) and ESLint rules are included so a clean checkout builds independently; no sibling checkout is needed. Operators manage infrastructure and runtime secrets. The optional [post-deploy check](CONFIGURATION.md#post-deploy-check) runs manually on `main`. Automatic deployment is disabled.
 
 ## License
 
