@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test';
-import { access, readFile, writeFile, unlink } from 'node:fs/promises';
+import { access, readFile, rename, writeFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Given, When, Then, required } from '../fixtures';
 import { startMachine, operations, runNode } from '../machine';
@@ -138,14 +138,21 @@ Then('no boot handoff or runner withdrawal occurred', async ({ world }) => {
   expect(await operations(required(world.wizard).directory)).toEqual([]);
 });
 
-When('the simulated internal disk changes identity', async ({ world }) => {
-  const path = join(required(world.wizard).directory, 'disks.json');
-  const disks = JSON.parse(await readFile(path, 'utf8')) as {
-    serial: string;
-  }[];
-  disks[0]!.serial = 'ANOTHER-DISK';
-  await writeFile(path, JSON.stringify(disks));
-});
+When(
+  'the simulated internal disk changes identity',
+  async ({ page, world }) => {
+    // The review request captures the original disk identity asynchronously.
+    await expect(page.getByText(/Hard reinstall: replace/)).toBeVisible();
+    await expect(page.locator('#ack')).toBeVisible();
+    const path = join(required(world.wizard).directory, 'disks.json');
+    const disks = JSON.parse(await readFile(path, 'utf8')) as {
+      serial: string;
+    }[];
+    disks[0]!.serial = 'ANOTHER-DISK';
+    await writeFile(path + '.next', JSON.stringify(disks));
+    await rename(path + '.next', path);
+  }
+);
 Then('the wizard refuses the changed internal disk', async ({ page }) => {
   await expect(
     page.getByRole('heading', { name: 'It did not finish' })
