@@ -71,18 +71,18 @@ S3 failures.
 
 ## Optional settings and defaults
 
-| Setting                         | Default / meaning                                                                                                                                                                                                                                                                                                                    |
-| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `FLEET_DATABASE_PATH`           | Absolute path to `packages/fleet-controller/data/fleet.db` in this checkout. Set an absolute path for a service installation. The file and its directory must be writable by the service user. Relative overrides resolve from the controller package working directory when using `bun run start`.                                  |
-| `FLEET_S3_PREFIX`               | `fleet`. Use a unique prefix per independent deployment; no leading/trailing slash, empty segments or `.`/`..` segments. Reuse it when replacing the same node.                                                                                                                                                                      |
-| `FLEET_S3_ENDPOINT`             | AWS S3 by default. For other providers, an HTTPS origin without path/query/credentials. Loopback HTTP is allowed for local testing only.                                                                                                                                                                                             |
-| `AWS_REGION`                    | `us-east-1`. Set your bucket region, or `auto` for providers that require it.                                                                                                                                                                                                                                                        |
-| `AWS_SESSION_TOKEN`             | Unset. Supply when using temporary AWS credentials; renew credentials before expiration.                                                                                                                                                                                                                                             |
-| `PORT`                          | `8080`; an integer from 1 to 65535. Use an unused port above 1023 without root privileges.                                                                                                                                                                                                                                           |
-| `FLEET_LITESTREAM_BIN`          | `litestream` on PATH; must report version 0.5.17.                                                                                                                                                                                                                                                                                    |
-| `FLEET_STARTUP_TIMEOUT_SECONDS` | `60` per restore/initial-sync operation; integer 1–3600. Increase for large databases or slow object storage. A stalled startup is terminated with a nonzero exit, preserving local data for investigation. No deadline is applied to the running controller.                                                                        |
+| Setting                          | Default / meaning                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FLEET_DATABASE_PATH`            | Absolute path to `packages/fleet-controller/data/fleet.db` in this checkout. Set an absolute path for a service installation. The file and its directory must be writable by the service user. Relative overrides resolve from the controller package working directory when using `bun run start`.                                                                                                                                                                                                      |
+| `FLEET_S3_PREFIX`                | `fleet`. Use a unique prefix per independent deployment; no leading/trailing slash, empty segments or `.`/`..` segments. Reuse it when replacing the same node.                                                                                                                                                                                                                                                                                                                                          |
+| `FLEET_S3_ENDPOINT`              | AWS S3 by default. For other providers, an HTTPS origin without path/query/credentials. Loopback HTTP is allowed for local testing only.                                                                                                                                                                                                                                                                                                                                                                 |
+| `AWS_REGION`                     | `us-east-1`. Set your bucket region, or `auto` for providers that require it.                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `AWS_SESSION_TOKEN`              | Unset. Supply when using temporary AWS credentials; renew credentials before expiration.                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `PORT`                           | `8080`; an integer from 1 to 65535. Use an unused port above 1023 without root privileges.                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `FLEET_LITESTREAM_BIN`           | `litestream` on PATH; must report version 0.5.17.                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| `FLEET_STARTUP_TIMEOUT_SECONDS`  | `60` per restore/initial-sync operation; integer 1–3600. Increase for large databases or slow object storage. A stalled startup is terminated with a nonzero exit, preserving local data for investigation. No deadline is applied to the running controller.                                                                                                                                                                                                                                            |
 | `FLEET_REPLICATION_SYNC_SECONDS` | `1`; integer 1–300. Seconds between Litestream uploads. Above 1 it also sets `monitor-interval`, slows the L0 retention check to five intervals (minimum 15 s) and compacts at five intervals / 1 h / 24 h. On object stores that bill every request (Cloudflare R2 Class A), `60` cuts an idle controller from roughly 350,000+ requests a month to tens of thousands; an abrupt host loss can then lose up to about two intervals of writes. Graceful shutdown and hand-over still run the final sync. |
-| `FLEET_ENROLLMENT_TOKENS`       | `[]`. Nodes require manual approval unless they present an enrollment token whose SHA-256 is listed here: a JSON array (at most 16) of `{ "sha256": "<64 hex>", "role": "<active role>" \| null }`. A matching token approves the node and assigns the role when the node has none. `FLEET_ROLE_TOKEN_HASHES` is refused at startup. |
+| `FLEET_ENROLLMENT_TOKENS`        | `[]`. Nodes require manual approval unless they present an enrollment token whose SHA-256 is listed here: a JSON array (at most 16) of `{ "sha256": "<64 hex>", "role": "<active role>" \| null }`. A matching token approves the node and assigns the role when the node has none. `FLEET_ROLE_TOKEN_HASHES` is refused at startup.                                                                                                                                                                     |
 
 ### GitHub Actions runners (optional)
 
@@ -196,9 +196,8 @@ the container user. Allow at least 60 seconds for shutdown and a startup grace
 covering both restore and initial sync (60 seconds each by default). Rolling and
 overlapping deployments are supported: the new container asks the old one to hand
 over (see [Writer ownership](#writer-ownership)). Run exactly one replica of the
-service; autoscaling adds standbys, not capacity. On Railway, set
-`RAILWAY_DEPLOYMENT_DRAINING_SECONDS=60` so a stop without a successor can finish
-its final sync instead of being killed immediately, and point the platform
+service; autoscaling adds standbys, not capacity. Allow the full shutdown
+grace period for a final sync when there is no successor. Point the platform
 healthcheck at `/health` (see [Health semantics](#health-semantics), the
 [shutdown budget](#shutdown-budget) and [platform hosting](#platform-hosting)).
 
@@ -271,8 +270,8 @@ restored automatically on first start.
   `.generation` marker together when moving a volume; do not delete them to
   repair a missing-LTX startup failure.
 
-Defaults (renew 5 s, expire 30 s, fence 20 s, standby poll 2 s) work on Railway
-without tuning.
+The default ownership timings are 5 s for renewal, 30 s for expiry, 20 s for
+fencing and 2 s for standby polling.
 
 Ownership requests use `Accept-Encoding: identity` so S3-compatible endpoints
 preserve strong ETags. R2 can return weak ETags for compressed responses, which
@@ -333,7 +332,7 @@ drain of a hand-over) runs these steps in order:
 
 With healthy storage the steps sum to at most 10 s (worker) + 30 s (Litestream's
 own sync, if it needed all of it) + a final sync and release of a few seconds,
-under 45 s, so **`RAILWAY_DEPLOYMENT_DRAINING_SECONDS=60`** leaves at least 15
+under 45 s, so **a 60 s shutdown grace period** leaves at least 15
 seconds of margin and the shutdown never relies on Litestream's own sync (Fleet
 always syncs explicitly, because Litestream 0.5.17 exits without syncing when
 stopped before its first sync tick). The 10 s worker grace is a sub-budget of the
@@ -344,10 +343,10 @@ explicit final sync may take up to three deadlines of 60 s. Then the platform's
 SIGKILL arrives first. That is safe, not corrupting: ownership is simply not
 released, so the next instance waits for the expiry (30 s by default) and loses at
 most the replication window (see below).
-`RAILWAY_DEPLOYMENT_OVERLAP_SECONDS` needs no tuning: a hand-over is complete
-before the new deployment is Active, so the old instance is only an idle standby
-when the platform stops it. Leave it at the platform default; a longer overlap is
-harmless.
+
+Leave the platform's deployment overlap at its default. Hand-over finishes
+before the new instance passes the health check, so the old instance is already
+an idle standby when the platform stops it.
 
 #### Fenced writers and restart policy
 
@@ -444,35 +443,36 @@ that touch the replica or the working file are guarded:
 
 ### Platform hosting
 
-The maintainer has disabled automatic Railway deployment. Keep `hosting.json`
-for the manual `retire.yml` workflow, which retires the controller and DNS
-without removing object storage. The following settings describe the
-previous deployment.
+The previous Railway service and DNS record have been retired. Automatic
+deployment stays disabled. Operators manage their own hosting, DNS and TLS,
+S3-compatible storage, and optional OIDC provider. Supply runtime settings and
+secrets directly to the controller as described in [deployment.env.example](deployment.env.example).
+Keep storage credentials and identity provider configuration out of release CI.
 
-Secrets live in this repository's own Vault documents,
-`secret/apps/crvouga-organization/fleet/prd` (production) and `.../dev`. The
-service receives the names listed under `secrets` (`FLEET_ADMIN_TOKEN`); the
-object-storage settings come from the platform's shared values
-(`S3_BUCKET`, `S3_ENDPOINT`, `S3_REGION`, `S3_ACCESS_KEY_ID`,
-`S3_SECRET_ACCESS_KEY`), renamed to `FLEET_S3_BUCKET`, `FLEET_S3_ENDPOINT`,
-`AWS_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` by the `platform`
-map. Write a secret with an operator Vault login, for example
-`vault kv patch -mount=secret apps/crvouga-organization/fleet/prd FLEET_ADMIN_TOKEN=-`,
-then redeploy. CI reads production values only on `main` with the Vault role
-`app-release`.
+| Setting                 | Value                                                                                                             |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Healthcheck path        | `/health` (200 only on the instance that owns the replica and serves)                                             |
+| Healthcheck timeout     | at least 180 seconds                                                                                              |
+| Replicas                | exactly 1 (a second replica is only an idle standby)                                                              |
+| Drain (SIGTERM to kill) | at least 60 seconds                                                                                               |
+| Overlap                 | platform default                                                                                                  |
+| Restart policy          | on failure, maximum 10 retries                                                                                    |
+| Volume                  | optional with object storage replication. Mount a writable directory at `/var/lib/fleet` to keep the working copy |
+| Stop signal             | SIGTERM (the image's `STOPSIGNAL`)                                                                                |
 
-Any other host needs the same settings for the `fleet-api` service:
+### Post-deploy check
 
-| Setting                 | Value                                                                                                                  |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| Healthcheck path        | `/health` (200 only on the instance that owns the replica and serves)                                                  |
-| Healthcheck timeout     | at least 180 seconds                                                                                                   |
-| Replicas                | exactly 1 (no autoscaling; a second replica is only an idle standby)                                                   |
-| Drain (SIGTERM to kill) | `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=60`                                                                               |
-| Overlap                 | `RAILWAY_DEPLOYMENT_OVERLAP_SECONDS` unset (platform default); hand-over completes before the new deployment is Active |
-| Restart policy          | on failure, maximum 10 retries                                                                                         |
-| Volume                  | optional; state lives in object storage, the working file is disposable (`hosting.json` mounts `/var/lib/fleet`)      |
-| Stop signal             | SIGTERM (the image's `STOPSIGNAL`)                                                                                     |
+After deploying a controller yourself, you can run **Actions → Post-deploy check →
+Run workflow** on `main`. Configure both values in this project's **Settings →
+Secrets and variables → Actions** before running the check.
+
+- Set the repository variable `FLEET_CONTROLLER_URL` to the trusted HTTPS origin of your controller.
+- Set the repository secret `FLEET_ADMIN_TOKEN` to that controller's admin token. Restrict access to change the URL as well as the token.
+
+The [read-only probe](packages/fleet-controller/docs/automated-checks.md#post-deploy-gate)
+fails if either value is missing. Only the probe step receives the token.
+Enable `require_github` to require a connected GitHub integration. The workflow
+never deploys a service or modifies DNS.
 
 ### Manual R2 drill
 

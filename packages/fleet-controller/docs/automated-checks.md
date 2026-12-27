@@ -207,16 +207,12 @@ unconfigured, `--require-github`, ready, error, wrong token, controller down
 then healthy), permanent 503, 500 not retried, an unauthenticated API, cacheable
 responses, a pre-schema-3 release, redirects, and the command line exit codes.
 
-Workflow: `.github/workflows/post-deploy.yml` (hosted runner, `contents: read`,
-`workflow_run` after a successful `Deploy` of `main`, `workflow_dispatch` and
-`workflow_call`, no pull request trigger; the job runs only on `main`) checks
-the repository variable `FLEET_CONTROLLER_URL`, or else the `fleet-api`
-hostname in `hosting.json`, and ends with a notice, not a failure, when
-neither is set. It reads `FLEET_ADMIN_TOKEN` from this repository's Vault
-document `secret/apps/crvouga-organization/fleet/prd` with the Vault role
-`app-release` (GitHub OIDC, default branch only). `deploy.yml` applies the
-deployment and probes its health path before it succeeds, so the check runs
-against the new version.
+Run [Post-deploy check](../../../.github/workflows/post-deploy.yml) manually on
+`main` after deploying your own controller. It runs on a GitHub-hosted runner
+with `contents: read`. Only the probe step receives the project Actions secret
+`FLEET_ADMIN_TOKEN` and the repository variable `FLEET_CONTROLLER_URL` (as
+`FLEET_URL`). The check fails if either value is missing. See
+[configuration](../../../CONFIGURATION.md#post-deploy-check) for setup.
 
 Container schema check: `scripts/check-container.py` now reads
 `PRAGMA user_version` read-only inside the container (`docker exec ... bun -e`)
@@ -531,29 +527,31 @@ Proves the end-to-end path for one repository; it does not prove capacity.
 ### Workflow safety test (public repository guard)
 
 `bun test ./scripts` runs `scripts/ci/workflow-safety.test.ts` over every file
-in `.github/workflows`: no `self-hosted` (any spelling, including through a
-matrix or an expression) and only GitHub-hosted labels, except
-`runner-check.yml`, a `workflow_call`-only reusable workflow whose every job
-carries `github.event.repository.private`; no `pull_request_target`;
-`workflow_run` only in `fleet-windows-sign.yml` and `post-deploy.yml`, whose
-jobs require the run to be from this repository; every `uses:` pinned to a 40-hex SHA (or `./` local, or a
-docker digest) unless allow-listed; `permissions` declared at top level or on
-every job, no `write-all`, no top-level write (except `id-token` in
-`deploy.yml`, the platform's deployment contract verbatim); no use of the
-retired shared hosting (`secret/personal`, the Vault role `github-actions`,
-`DEPLOY_DISPATCH_TOKEN`); secrets only in workflows
-triggered by `push` (with a branch filter), `workflow_dispatch`, `schedule`,
-`workflow_call`, or behind a `github.event_name != 'pull_request'` job guard;
-no attacker-influenced context (`github.head_ref`, PR title, comment body,
-`inputs.*`) interpolated into a `run:`. A self-test section feeds each rule
-violating YAML to prove it fires. New workflows (`live-github-contract.yml`,
-`post-deploy.yml`) additionally must have exactly their expected triggers,
-`contents: read`, a concurrency group and a timeout on every job; the live
-contract's secret must be mapped into exactly one step.
+in `.github/workflows`. The tests require GitHub-hosted runners even when
+workflow authors use matrices or expressions. Only `runner-check.yml` can
+use self-hosted runners. It accepts only `workflow_call` and guards every job
+with `github.event.repository.private`.
 
-Findings on the existing workflows (reported, not silently relaxed): the
-allow-list has four entries, each with a reason in the test, and an entry that
-stops being needed fails the test:
+Only the Windows signing job may request an OIDC token. Its workflow is the
+only one that accepts `workflow_run`, and it requires a trusted CI run from this
+repository. The tests reject `pull_request_target`, `write-all`, top-level
+write permissions and missing permission declarations. Every external action
+must use a full commit SHA or Docker digest unless allow-listed.
+
+The tests also reject the retired hosting manifest, deployment and retirement
+workflows, shared platform credentials and references to the former platform
+in local actions or release guides. Secrets are allowed on branch-filtered
+pushes, manual and scheduled runs, and reusable workflow calls. Jobs reachable
+from `pull_request` must guard secret access. Scripts must pass untrusted
+input such as PR titles and `inputs.*` through environment variables.
+
+Both `live-github-contract.yml` and `post-deploy.yml` must have exactly their
+expected triggers, `contents: read`, a concurrency group and a timeout on every
+job. Each maps its secret to a single step. Only the manually dispatched
+post-deploy check on `main` can use the controller admin token.
+
+The allow-list has three entries. Each has a reason in the test, and an entry
+that stops being needed fails the test.
 
 - `actions/*` at a major-version tag (`checkout@v5`, `cache@v4`,
   `upload-artifact@v4`, `setup-python@v5/v6`, `download-artifact@v4`): GitHub-owned.
@@ -561,9 +559,6 @@ stops being needed fails the test:
 - `oven-sh/setup-bun@v2` (ci.yml, container.yml) and `dorny/paths-filter@v4`
   (ci.yml): third-party and tag-pinned; both run with read-only permissions and
   no secrets. Pin them to reviewed SHAs.
-- `crvouga-organization/personal/.github/workflows/app.yml@main` (deploy.yml):
-  the owner's platform deployment workflow at a moving branch, called with no
-  secrets; it deploys only on main. Pin it to a SHA.
 
 No workflow was found using a self-hosted runner outside the guarded reusable
 workflow, `pull_request_target`, or a secret reachable from a pull request

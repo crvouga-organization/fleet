@@ -41,8 +41,6 @@ const UNPINNED_ALLOWED: Readonly<Record<string, string>> = {
     'installs the pinned Bun (bun-version 1.4.4) in ci.yml and container.yml, which run with contents: read only and no secrets; third party, pin it when a SHA is reviewed',
   'dorny/paths-filter@v4':
     'ci.yml change detection with contents/pull-requests read only and no secrets; third party, pin it when a SHA is reviewed',
-  'crvouga-organization/personal/.github/workflows/app.yml@main':
-    'the owner\u2019s platform deployment workflow (shared infrastructure the AGENTS.md allows for release engineering), called by retire.yml without secrets for manual retirement on main; pin it to a reviewed SHA when the owner tags releases',
 };
 
 /**
@@ -55,13 +53,16 @@ const TOP_LEVEL_WRITE_ALLOWED: Readonly<Record<string, string>> = {};
 const WORKFLOW_RUN_ALLOWED: Readonly<Record<string, string>> = {
   'fleet-windows-sign.yml':
     'its job requires the triggering run to be a push or dispatch on main from this very repository (head_repository.full_name == github.repository) before it does anything',
-  'post-deploy.yml':
-    'runs after a successful Deploy of main from this very repository (head_repository.full_name == github.repository); it checks out main, not the triggering run, and Deploy has no pull request trigger',
 };
 
-/** The platform's former shared hosting: no workflow may read or dispatch to it. */
-const RETIRED_PLATFORM =
-  /secret\/(data\/)?personal\b|role:\s*github-actions\b|DEPLOY_DISPATCH_TOKEN|personal\/\.github\/workflows\/publish\.yml/;
+/** Reject a return to shared hosting, even behind a pinned action or local wrapper. */
+const RETIRED_PLATFORM = [
+  /personal\/\.github\/workflows\/|crvouga(?:-organization)?\/personal\b/i,
+  /secret\/(?:data\/)?(?:personal|apps)\b|role:\s*['"]?(?:github-actions|app-ci|app-release)\b/i,
+  /hashicorp\/vault-action|\bVAULT_(?:ADDR|TOKEN|ROLE)\b|DEPLOY_DISPATCH_TOKEN/i,
+  /\bretire_services\b|\bRAILWAY_(?:TOKEN|API_TOKEN|PROJECT_ID)\b/i,
+  /\bchrisvouga\.dev\b|\bauth-relay\b|llms-infra\.txt|hosting\.json/i,
+];
 
 const HOSTED = /^(ubuntu|windows|macos)-[A-Za-z0-9.-]+$/;
 const SHA = /^[0-9a-f]{40}$/;
@@ -378,29 +379,51 @@ describe('workflows of this public repository', () => {
       expect.arrayContaining([
         'ci.yml',
         'container.yml',
-        'retire.yml',
+        'post-deploy.yml',
         'runner-check.yml',
       ])
     );
   });
 
-  test('only manual retirement can request the hosting token', () => {
-    const doc = parsed.get('retire.yml') ?? {};
-    expect(Object.keys(triggersOf(doc))).toEqual(['workflow_dispatch']);
-    expect(doc['permissions']).toEqual({ contents: 'read' });
-    expect(doc['jobs']).toEqual({
-      retire: {
-        permissions: { contents: 'read', 'id-token': 'write' },
-        uses: 'crvouga-organization/personal/.github/workflows/app.yml@main',
-        with: { retire_services: '["fleet-api"]' },
-      },
-    });
+  test('hosting remains retired and only the Windows signing job can request an identity token', () => {
+    expect(existsSync(join(DIRECTORY, '../../hosting.json'))).toBe(false);
+    expect(
+      files.filter((name) => /^(deploy|retire)\.ya?ml$/i.test(name))
+    ).toEqual([]);
+    const issuers: string[] = [];
+    for (const [file, doc] of parsed) {
+      walk(doc, (value, path) => {
+        if (path.endsWith('.permissions.id-token') && value === 'write')
+          issuers.push(file + path);
+      });
+    }
+    expect(issuers).toEqual([
+      'fleet-windows-sign.yml.jobs.sign.permissions.id-token',
+    ]);
   });
 
-  test('no workflow uses the retired shared hosting (secret/personal, role github-actions, deploy dispatch)', () => {
-    const offenders = files.filter((name) =>
-      RETIRED_PLATFORM.test(readFileSync(join(DIRECTORY, name), 'utf8'))
-    );
+  test('workflows, local actions and release instructions are independent of the retired platform', () => {
+    const root = join(DIRECTORY, '../..');
+    const sources = [
+      ...files.map((name) => join('.github/workflows', name)),
+      ...readdirSync(join(root, '.github/actions'), {
+        encoding: 'utf8',
+        recursive: true,
+      })
+        .filter((name) => /\.ya?ml$/.test(name))
+        .map((name) => join('.github/actions', name)),
+      'AGENTS.md',
+      'packages/fleet/AGENTS.md',
+      'README.md',
+      'CONFIGURATION.md',
+      'deployment.env.example',
+      'packages/fleet/docs/windows-signing.md',
+      'packages/fleet-controller/docs/automated-checks.md',
+    ];
+    const offenders = sources.filter((name) => {
+      const source = readFileSync(join(root, name), 'utf8');
+      return RETIRED_PLATFORM.some((rule) => rule.test(source));
+    });
     expect(offenders).toEqual([]);
   });
 
@@ -442,19 +465,16 @@ describe('workflows of this public repository', () => {
   });
 });
 
-describe('the new check workflows', () => {
+describe('the check workflows', () => {
   const expected: Record<string, readonly string[]> = {
     'live-github-contract.yml': ['schedule', 'workflow_dispatch'],
-    'post-deploy.yml': ['workflow_run', 'workflow_dispatch', 'workflow_call'],
+    'post-deploy.yml': ['workflow_dispatch'],
   };
-  const required = new Set(['live-github-contract.yml']);
 
   for (const [name, triggers] of Object.entries(expected)) {
-    const present = existsSync(join(DIRECTORY, name));
-    test(`${name} exists${required.has(name) ? '' : ' or is not part of this change'}`, () => {
-      if (required.has(name)) expect(present).toBe(true);
+    test(`${name} exists`, () => {
+      expect(parsed.has(name)).toBe(true);
     });
-    if (!present) continue;
     const doc = parsed.get(name) ?? {};
 
     test(`${name} has only ${triggers.join(' and ')} triggers, so a fork can never reach it`, () => {
@@ -493,30 +513,33 @@ describe('the new check workflows', () => {
     }
   });
 
-  test('post-deploy.yml reads production values only on main, through app-release and its own document', () => {
+  test('post-deploy.yml gives only the read-only probe on main the controller secret', () => {
+    const readers = files.filter((file) =>
+      /\bFLEET_ADMIN_TOKEN\b/i.test(JSON.stringify(parsed.get(file)))
+    );
+    expect(readers).toEqual(['post-deploy.yml']);
     const doc = parsed.get('post-deploy.yml') ?? {};
-    expect(
-      record(record(triggersOf(doc))['workflow_run'])['workflows']
-    ).toEqual(['Deploy']);
-    for (const raw of Object.values(record(doc['jobs']))) {
-      const job = record(raw);
-      expect(String(job['if'])).toContain("github.ref == 'refs/heads/main'");
-      expect(String(job['if'])).toContain(
-        "github.event.workflow_run.conclusion == 'success'"
-      );
-      expect(usesSecrets(job)).toBe(false);
-      const vault = (job['steps'] as unknown[])
-        .map(record)
-        .filter((step) =>
-          String(step['uses']).startsWith('hashicorp/vault-action@')
-        )
-        .map((step) => record(step['with']));
-      expect(vault).toHaveLength(1);
-      expect(vault[0]?.['role']).toBe('app-release');
-      expect(String(vault[0]?.['secrets']).trim()).toMatch(
-        /^secret\/data\/apps\/crvouga-organization\/fleet\/prd FLEET_ADMIN_TOKEN \| FLEET_ADMIN_TOKEN$/
-      );
-    }
+    expect(doc['permissions']).toEqual({ contents: 'read' });
+    expect(usesSecrets(doc['env'])).toBe(false);
+    const jobs = record(doc['jobs']);
+    expect(Object.keys(jobs)).toEqual(['check']);
+    const job = record(jobs['check']);
+    expect(job['if']).toBe("github.ref == 'refs/heads/main'");
+    expect(job['permissions']).toBeUndefined();
+    expect(usesSecrets(job['env'])).toBe(false);
+    const steps = (job['steps'] as unknown[]).map(record);
+    const withSecret = steps.filter(usesSecrets);
+    expect(withSecret).toHaveLength(1);
+    expect(withSecret[0]?.['env']).toEqual({
+      FLEET_URL: '${{ vars.FLEET_CONTROLLER_URL }}',
+      FLEET_ADMIN_TOKEN: '${{ secrets.FLEET_ADMIN_TOKEN }}',
+      REQUIRE_GITHUB: '${{ inputs.require_github }}',
+    });
+    const command = String(withSecret[0]?.['run']);
+    expect(command).toContain(
+      'bun packages/fleet-controller/scripts/post-deploy-check.ts'
+    );
+    expect(command).not.toMatch(/FLEET_ADMIN_TOKEN|secrets\.|--url/);
   });
 
   test('live-github-contract.yml skips cleanly when unconfigured and never prints secrets', () => {
